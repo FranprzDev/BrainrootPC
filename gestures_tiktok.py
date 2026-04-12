@@ -21,8 +21,8 @@ mp_hands = mp.solutions.hands
 mp_drawing = mp.solutions.drawing_utils
 
 class GestureDetector:
-    def __init__(self, comet_path: Optional[str] = None, scroll_amount: int = 3,
-                 cooldown_hands: float = 2.0, cooldown_swipe: float = 0.5, 
+    def __init__(self, comet_path: Optional[str] = None, scroll_amount: int = 5,
+                 cooldown_hands: float = 2.0, cooldown_swipe: float = 0.3,
                  cooldown_open_close: float = 1.0):
         self.comet_path: Optional[str] = comet_path
         self.scroll_amount: int = scroll_amount
@@ -36,16 +36,18 @@ class GestureDetector:
         
         self.hands = mp_hands.Hands(
             static_image_mode=False,
-            max_num_hands=2,
-            min_detection_confidence=0.7,
-            min_tracking_confidence=0.5,
-            model_complexity=0
+            max_num_hands=1,  # Solo una mano
+            min_detection_confidence=0.5,  # Más bajo = detección más rápida
+            min_tracking_confidence=0.3,  # Más bajo = tracking más rápido
+            model_complexity=0  # Modelo rápido
         )
-        
+
         self.cap = cv2.VideoCapture(0)
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 480)   # Reducir de 640 a 480
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 360)  # Reducir de 480 a 360
         self.cap.set(cv2.CAP_PROP_FPS, 30)
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)      # Reducir buffer
+        self.cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)       # Desactivar autofocus (más rápido)
         
         self.palm_history: Deque[Tuple[float, float]] = deque(maxlen=10)
         self.open_close_history: Deque[int] = deque(maxlen=10)
@@ -55,7 +57,9 @@ class GestureDetector:
         self.last_fist_time: float = 0.0
         self.sound_enabled: bool = False
         self.tiktok_opened: bool = False
-        
+        self.last_action_time: float = 0.0  # Cooldown global para throttling
+        self.global_cooldown: float = 0.5  # 0.5 segundos entre gestos
+
         pyautogui.FAILSAFE = False
         pyautogui.PAUSE = 0.01
 
@@ -96,32 +100,45 @@ class GestureDetector:
         return total_fingers
 
     def detect_two_open_hands_sequence(self, hand_landmarks_list) -> bool:
-        if len(hand_landmarks_list) < 2:
+        # Debe haber exactamente 2 manos
+        if len(hand_landmarks_list) != 2:
+            self.hands_sequence_state = "waiting"
+            self.hands_sequence_history.clear()
             return False
-        
-        total_fingers: int = self.get_total_fingers(hand_landmarks_list)
+
+        # Contar dedos de cada mano por separado
+        fingers_per_hand: List[int] = []
+        for hand_landmarks in hand_landmarks_list:
+            landmarks = hand_landmarks.landmark
+            extended: int = self.count_extended_fingers(landmarks)
+            fingers_per_hand.append(extended)
+
+        total_fingers: int = sum(fingers_per_hand)
         self.hands_sequence_history.append(total_fingers)
-        
+
         if len(self.hands_sequence_history) < 3:
             return False
-        
+
         if self.hands_sequence_state == "waiting":
-            recent_open: int = sum(1 for f in list(self.hands_sequence_history)[-5:] if f >= 9)
-            if recent_open >= 3 and total_fingers >= 9:
-                self.hands_sequence_state = "open"
-                print(f"Detección: Palmas abiertas detectadas ({total_fingers} dedos)")
-                return False
+            # Ambas manos deben tener 5 dedos abiertos (10 total)
+            if fingers_per_hand[0] == 5 and fingers_per_hand[1] == 5:
+                recent_open: int = sum(1 for f in list(self.hands_sequence_history)[-5:] if f == 10)
+                if recent_open >= 2:  # Al menos 2 frames con 10 dedos
+                    self.hands_sequence_state = "open"
+                    print(f"✋✋ Detección: Dos palmas abiertas detectadas ({total_fingers} dedos)")
+                    return False
         elif self.hands_sequence_state == "open":
+            # Ambas manos deben estar cerradas (0 dedos total o muy pocos)
             if total_fingers <= 2:
                 self.hands_sequence_state = "waiting"
                 self.hands_sequence_history.clear()
-                print(f"Detección: Manos cerradas detectadas ({total_fingers} dedos) - Abriendo TikTok")
+                print(f"👊👊 Detección: Manos cerradas - Abriendo TikTok")
                 return True
             elif total_fingers < 8:
                 self.hands_sequence_state = "waiting"
                 self.hands_sequence_history.clear()
                 return False
-        
+
         return False
 
     def is_hand_up(self, landmarks) -> bool:
@@ -134,15 +151,55 @@ class GestureDetector:
         finger_tips = [4, 8, 12, 16, 20]
         finger_pips = [3, 6, 10, 14, 18]
         finger_mcps = [2, 5, 9, 13, 17]
-        
+
         thumb_extended: bool = landmarks[finger_tips[0]].x > landmarks[finger_mcps[0]].x
-        
+
         other_fingers_extended: int = 0
         for i in range(1, 5):
             if landmarks[finger_tips[i]].y < landmarks[finger_pips[i]].y:
                 other_fingers_extended += 1
-        
+
         return thumb_extended and other_fingers_extended == 0
+
+    def is_thumb_hidden(self, landmarks) -> bool:
+        """Detecta si el pulgar está escondido (dentro de la mano)"""
+        finger_tips = [4, 8, 12, 16, 20]
+        finger_mcps = [2, 5, 9, 13, 17]
+
+        # Si el pulgar está escondido, su punta (x) debe estar a la izquierda de su base
+        thumb_hidden: bool = landmarks[finger_tips[0]].x < landmarks[finger_mcps[0]].x
+        return thumb_hidden
+
+    def is_thumb_up(self, landmarks) -> bool:
+        """Detecta si el pulgar está hacia arriba"""
+        finger_tips = [4, 8, 12, 16, 20]
+        finger_mcps = [2, 5, 9, 13, 17]
+
+        # Pulgar hacia arriba: punta del pulgar más arriba que su base
+        thumb_up: bool = landmarks[finger_tips[0]].y < landmarks[finger_mcps[0]].y
+        return thumb_up
+
+    def is_all_fingers_open(self, landmarks) -> bool:
+        """Detecta si todos los dedos están completamente abiertos (para like)"""
+        finger_tips = [4, 8, 12, 16, 20]
+        finger_pips = [3, 6, 10, 14, 18]
+        finger_mcps = [2, 5, 9, 13, 17]
+
+        # Contar dedos extendidos (igual al método count_extended_fingers)
+        count: int = 0
+
+        for i in range(5):
+            if i == 0:
+                # Pulgar: comparar con su posición horizontal
+                if landmarks[finger_tips[i]].x > landmarks[finger_mcps[i]].x:
+                    count += 1
+            else:
+                # Otros dedos: comparar verticalmente
+                if landmarks[finger_tips[i]].y < landmarks[finger_pips[i]].y:
+                    count += 1
+
+        # Todos abiertos = 5 dedos extendidos
+        return count == 5
 
     def ensure_sound_enabled(self) -> None:
         if not self.sound_enabled:
@@ -154,12 +211,15 @@ class GestureDetector:
             except Exception:
                 pass
 
-    def is_comet_active(self) -> bool:
+    def is_browser_active(self) -> bool:
+        """Detecta si cualquier navegador está activo"""
         try:
             active_window = gw.getActiveWindow()
             if active_window:
                 title_lower: str = active_window.title.lower()
-                return "comet" in title_lower or "tiktok" in title_lower
+                # Detecta navegadores comunes
+                browsers = ["chrome", "firefox", "edge", "safari", "opera", "comet", "brave", "tiktok"]
+                return any(browser in title_lower for browser in browsers)
             return False
         except Exception:
             return False
@@ -170,35 +230,41 @@ class GestureDetector:
 
     def detect_swipe(self, cx: float, cy: float) -> Optional[str]:
         current_time: float = time.time()
-        
-        if len(self.palm_history) < 5:
+
+        if len(self.palm_history) < 3:
             self.palm_history.append((cx, cy))
             return None
-        
+
         self.palm_history.append((cx, cy))
-        
+
         if current_time - self.last_swipe_time < self.cooldown_swipe:
             return None
-        
+
         old_x, old_y = self.palm_history[0]
         new_x, new_y = self.palm_history[-1]
-        
+
         dy: float = new_y - old_y
         dx: float = abs(new_x - old_x)
-        
-        if dx > 0.1:
+
+        if dx > 0.15:
             return None
-        
-        threshold: float = 0.15
-        
+
+        threshold: float = 0.08
+
+        result: Optional[str] = None
+
         if dy > threshold:
             self.last_swipe_time = current_time
-            return "up"
+            result = "up"
         elif dy < -threshold:
             self.last_swipe_time = current_time
-            return "down"
-        
-        return None
+            result = "down"
+
+        # Limpiar historial después de detectar un gesto
+        if result:
+            self.palm_history.clear()
+
+        return result
 
     def detect_open_close_gesture(self, landmarks) -> bool:
         current_time: float = time.time()
@@ -243,22 +309,26 @@ class GestureDetector:
                 print("TikTok abierto en navegador predeterminado")
 
     def scroll_down(self) -> None:
-        if not self.is_comet_active():
-            return
-        focus_comet_window()
-        pyautogui.scroll(-self.scroll_amount)
-        self.move_cursor_away()
+        try:
+            focus_comet_window()
+            # Usar tecla Abajo (más confiable que scroll del mouse)
+            for _ in range(self.scroll_amount):
+                pyautogui.press('down')
+                time.sleep(0.05)
+        except Exception as e:
+            print(f"Error scroll_down: {e}")
 
     def scroll_up(self) -> None:
-        if not self.is_comet_active():
-            return
-        focus_comet_window()
-        pyautogui.scroll(self.scroll_amount)
-        self.move_cursor_away()
+        try:
+            focus_comet_window()
+            # Usar tecla Arriba (más confiable que scroll del mouse)
+            for _ in range(self.scroll_amount):
+                pyautogui.press('up')
+                time.sleep(0.05)
+        except Exception as e:
+            print(f"Error scroll_up: {e}")
 
     def move_cursor_away(self) -> None:
-        if not self.is_comet_active():
-            return
         try:
             w: int
             h: int
@@ -279,60 +349,70 @@ class GestureDetector:
         self.move_cursor_away()
 
     def run(self) -> None:
+        frame_count: int = 0
         while True:
             ret: bool
             frame: np.ndarray
             ret, frame = self.cap.read()
             if not ret:
                 break
-            
+
+            frame_count += 1
             frame = cv2.flip(frame, 1)
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            
+
             results_hands = self.hands.process(rgb_frame)
-            
+
             self.ensure_sound_enabled()
-            
-            comet_active: bool = self.is_comet_active()
-            
-            if results_hands.multi_hand_landmarks:
+
+            browser_active: bool = self.is_browser_active()
+
+            # Debug: mostrar estado cada 120 frames (~4 segundos)
+            if frame_count % 120 == 0:
+                hand_count = len(results_hands.multi_hand_landmarks) if results_hands.multi_hand_landmarks else 0
+                status = "✅ Listo" if (hand_count > 0 and browser_active) else "⏳ Esperando"
+                print(f"[{status}] Manos: {hand_count}, Navegador: {browser_active}")
+
+            if results_hands.multi_hand_landmarks and browser_active:
                 hand_landmarks_list = results_hands.multi_hand_landmarks
-                
-                if len(hand_landmarks_list) >= 2:
-                    if self.detect_two_open_hands_sequence(hand_landmarks_list):
-                        current_time: float = time.time()
-                        if current_time - self.last_hands_time >= self.cooldown_hands:
-                            self.last_hands_time = current_time
-                            self.open_tiktok()
-                
-                if len(hand_landmarks_list) == 1 and comet_active:
+
+                if len(hand_landmarks_list) == 1:
                     hand_landmarks = hand_landmarks_list[0]
                     landmarks = hand_landmarks.landmark
-                    extended: int = self.count_extended_fingers(landmarks)
-                    
+
                     current_time: float = time.time()
-                    
-                    if self.is_thumb_only(landmarks):
-                        if current_time - self.last_fist_time >= self.cooldown_open_close:
-                            self.last_fist_time = current_time
-                            self.like_center()
-                    elif extended == 0:
-                        if current_time - self.last_swipe_time >= self.cooldown_swipe:
-                            self.last_swipe_time = current_time
-                            self.scroll_up()
-                    elif self.is_hand_up(landmarks):
-                        if current_time - self.last_swipe_time >= self.cooldown_swipe:
-                            self.last_swipe_time = current_time
-                            self.scroll_down()
-                    
-                    mp_drawing.draw_landmarks(
-                        frame, hand_landmarks, mp_hands.HAND_CONNECTIONS
-                    )
-                elif len(hand_landmarks_list) >= 2:
-                    for hand_landmarks in hand_landmarks_list:
+                    cx, cy = self.get_palm_center(landmarks)
+                    extended: int = self.count_extended_fingers(landmarks)
+
+                    # THROTTLING GLOBAL: máximo 1 acción cada 0.5s
+                    if current_time - self.last_action_time < self.global_cooldown:
                         mp_drawing.draw_landmarks(
                             frame, hand_landmarks, mp_hands.HAND_CONNECTIONS
                         )
+                        continue
+
+                    # GESTO 1: Palma completamente abierta (5 dedos) = Scroll arriba
+                    if extended == 5:
+                        self.last_action_time = current_time
+                        self.scroll_up()
+                        self.palm_history.clear()  # Limpiar para evitar conflictos
+                        print("✋ Palma abierta → Scroll arriba")
+                    # GESTO 2: Movimiento hacia abajo = Scroll abajo
+                    # Solo detectar swipe si tenemos pocos dedos extendidos (puño cerrado o casi cerrado)
+                    elif extended <= 1:
+                        swipe_direction: Optional[str] = self.detect_swipe(cx, cy)
+                        if swipe_direction == "down":
+                            self.last_action_time = current_time
+                            self.scroll_down()
+                            print("⬇️ Movimiento abajo → Scroll abajo")
+                    else:
+                        # Cuando hay dedos extendidos pero no es palma abierta, limpiar historial
+                        # para evitar que se detecten movimientos heredados
+                        self.palm_history.clear()
+
+                    mp_drawing.draw_landmarks(
+                        frame, hand_landmarks, mp_hands.HAND_CONNECTIONS
+                    )
             
             cv2.imshow('Gesture Detection', frame)
             

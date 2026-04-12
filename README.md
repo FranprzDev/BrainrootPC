@@ -1,94 +1,58 @@
-# Sistema de Gestos para TikTok en Comet
+# Sistema de Gestos para TikTok - Una Mano
 
-Sistema en tiempo real que detecta gestos de mano mediante OpenCV y MediaPipe para automatizar acciones en TikTok Web dentro del navegador Comet.
+Sistema en tiempo real que detecta gestos de una sola mano mediante OpenCV y MediaPipe para automatizar acciones en TikTok Web.
 
 ## Requisitos
 
-- Python 3.8 o superior
+- Python 3.10+
 - Cámara web
 - Windows 10/11
-- Navegador Comet instalado
+- Miniconda/Anaconda instalado
 
-## Instalación
-
-1. Clona o descarga este repositorio
-2. Crea y activa un entorno virtual (recomendado para aislar las dependencias):
+## Instalación Rápida
 
 ```bash
-python -m venv venv
-```
-
-En Windows:
-```bash
-venv\Scripts\activate
-```
-
-En Linux/Mac:
-```bash
-source venv/bin/activate
-```
-
-3. Instala las dependencias:
-
-```bash
-pip install --upgrade pip
+cd "C:\Users\NG By ROG\Desktop\BrainrootPC"
+conda create -n tiktok python=3.10 -y
+conda activate tiktok
 pip install -r requirements.txt
 ```
 
-**Alternativa con uv (más rápido):**
-
-Si tienes `uv` instalado:
-```bash
-uv venv
-uv pip install -r requirements.txt
-```
-
 ## Uso
-
-Ejecuta el script (la búsqueda automática de Comet está activada por defecto):
 
 ```bash
 python gestures_tiktok.py
 ```
 
-O usa el flag `--use-comet` para buscar explícitamente:
+## Gestos Disponibles (Con Una Mano)
+
+| Gesto | Acción |
+|-------|--------|
+| 👊 **Puño Cerrado** | Like ❤️ (Doble clic en centro) |
+| 👍 **Pulgar Hacia Arriba** | Scroll Arriba ⬆️ |
+| 👇 **Mano Hacia Abajo** | Scroll Abajo ⬇️ |
+
+## Opciones de Línea de Comandos
 
 ```bash
-python gestures_tiktok.py --use-comet
+python gestures_tiktok.py --scroll-amount 5 --cooldown-swipe 0.3
 ```
 
-Si prefieres especificar la ruta manualmente:
+- `--scroll-amount`: Cantidad de scroll (por defecto: 5)
+- `--cooldown-swipe`: Cooldown entre scrolls en segundos (por defecto: 0.3)
+- `--cooldown-open-close`: Cooldown para like en segundos (por defecto: 1.0)
 
-```bash
-python gestures_tiktok.py --comet-path "C:\\ruta\\a\\Comet.exe"
-```
+## Tips para Mejor Detección
 
-Si no se encuentra Comet automáticamente, se intentará abrir en el navegador predeterminado.
-
-### Gestos disponibles
-
-- **Dos palmas abiertas → cerrar las manos**: Abre TikTok en Comet (con sonido activado)
-- **Mano hacia arriba**: Scroll hacia abajo en TikTok
-- **Puño cerrado**: Scroll hacia arriba en TikTok
-- **Pulgar levantado (solo el pulgar)**: Like en el video (doble clic en el centro)
-
-### Opciones de línea de comandos
-
-- `--use-comet`: Buscar automáticamente Comet.exe en ubicaciones comunes (activado por defecto si no se especifica ruta)
-- `--comet-path`: Ruta completa al ejecutable de Comet
-- `--scroll-amount`: Cantidad de scroll (por defecto: 1)
-- `--cooldown-hands`: Cooldown en segundos para detección de dos palmas abiertas (por defecto: 2.0)
-- `--cooldown-swipe`: Cooldown en segundos para detección de swipe (por defecto: 0.5)
-- `--cooldown-open-close`: Cooldown en segundos para detección de abrir/cerrar mano (por defecto: 1.0)
+- ✅ **Buena iluminación**: Asegúrate de tener suficiente luz en tu espacio
+- ✅ **Cámara clara**: Limpia la lente de tu cámara web
+- ✅ **Distancia**: Mantén la mano a 30-60 cm de la cámara
+- ✅ **Fondo neutral**: Un fondo simple ayuda a la detección
+- ✅ **Contraste**: Viste algo con color diferente al fondo
 
 ## Notas
 
-- Asegúrate de tener buena iluminación y que tus manos sean visibles claramente en la cámara
-- El sistema puede detectar hasta 2 manos simultáneamente
-- Para abrir TikTok, muestra ambas palmas abiertas con los 10 dedos extendidos y luego cierra las manos (puños cerrados). El sonido se activará automáticamente una sola vez
-- Para scroll: levanta la mano hacia arriba para bajar o cierra el puño para subir
-- Para like: levanta solo el pulgar (los demás dedos cerrados)
-- Los gestos solo funcionan cuando Comet está activo (ventana en primer plano). Si cambias de ventana (Alt+Tab), los gestos se desactivan automáticamente para no interferir
-- El cursor se moverá automáticamente fuera del centro después de cada acción cuando Comet esté activo
-- Mantén Comet visible en pantalla para que las acciones funcionen correctamente
-
+- Los gestos solo funcionan cuando TikTok está activo (ventana en primer plano)
+- El sistema detecta una sola mano a la vez
+- Los gestos se desactivan al cambiar de ventana (Alt+Tab)
+- El cursor se mueve automáticamente después de cada acción
