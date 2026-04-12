@@ -28,19 +28,18 @@ python gestures_tiktok.py
 
 | Gesto | Acción |
 |-------|--------|
-| 👊 **Puño Cerrado** | Like ❤️ (Doble clic en centro) |
-| 👍 **Pulgar Hacia Arriba** | Scroll Arriba ⬆️ |
-| 👇 **Mano Hacia Abajo** | Scroll Abajo ⬇️ |
+| ✋ **Palma Abierta (5 dedos)** | Scroll Arriba ⬆️ |
+| 👊 **Movimiento Hacia Abajo (puño cerrado)** | Scroll Abajo ⬇️ |
 
 ## Opciones de Línea de Comandos
 
 ```bash
-python gestures_tiktok.py --scroll-amount 5 --cooldown-swipe 0.3
+python gestures_tiktok.py --scroll-amount 1 --cooldown-swipe 0.5
 ```
 
-- `--scroll-amount`: Cantidad de scroll (por defecto: 5)
-- `--cooldown-swipe`: Cooldown entre scrolls en segundos (por defecto: 0.3)
-- `--cooldown-open-close`: Cooldown para like en segundos (por defecto: 1.0)
+- `--scroll-amount`: Cantidad de scroll por gesto (por defecto: 1)
+- `--cooldown-swipe`: Cooldown entre gestos en segundos (por defecto: 0.5)
+- `--cooldown-hands`: Cooldown para dos manos en segundos (por defecto: 2.0)
 
 ## Tips para Mejor Detección
 
@@ -50,9 +49,19 @@ python gestures_tiktok.py --scroll-amount 5 --cooldown-swipe 0.3
 - ✅ **Fondo neutral**: Un fondo simple ayuda a la detección
 - ✅ **Contraste**: Viste algo con color diferente al fondo
 
+## Consejos para Gestos Más Precisos
+
+- **Palma abierta**: Mantén todos los dedos completamente extendidos y la palma hacia la cámara
+- **Scroll abajo**: Primero cierra el puño, luego muévelo hacia abajo suavemente
+- **Evita transiciones rápidas**: Los gestos funcionan mejor con movimientos fluidos
+- **Cooldown**: Hay un intervalo de 0.5 segundos entre acciones para evitar múltiples activaciones
+
 ## Notas
 
-- Los gestos solo funcionan cuando TikTok está activo (ventana en primer plano)
+- Los gestos solo funcionan cuando un navegador está activo (Chrome, Firefox, Edge, Safari, Opera, Comet, Brave)
 - El sistema detecta una sola mano a la vez
-- Los gestos se desactivan al cambiar de ventana (Alt+Tab)
-- El cursor se mueve automáticamente después de cada acción
+- Los gestos se desactivan automáticamente al cambiar de ventana
+- Para scroll arriba: abre completamente la palma (5 dedos extendidos)
+- Para scroll abajo: cierra el puño o casi cierra la mano, luego muévela hacia abajo
+- Hay un cooldown de 0.5 segundos entre gestos para evitar falsos positivos
+- Los gestos no se solapan: cuando tienes la palma abierta, no se detectará movimiento hacia abajo
